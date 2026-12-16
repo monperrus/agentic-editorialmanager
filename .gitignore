@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+dist/
+build/
+*.egg-info/
+.coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+# browser captures hold passwords, cookies and authors' names
+*.har
+em_actions.jsonl
+plan-*.md
