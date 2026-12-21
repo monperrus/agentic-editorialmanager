@@ -94,7 +94,8 @@ def cmd_invitations(args) -> None:
 
 def cmd_submissions(args) -> None:
     subs = EditorialManagerSession(_journal(args)).submissions(args.folder)
-    lines = [f"{s.ms_number or 'draft ' + s.docid}  {s.status}  (since {s.status_date}; submitted {s.submitted_on}"
+    lines = [f"{s.ms_number or 'draft ' + s.docid}  {s.status}  (since {s.status_date}"
+             + (f"; submitted {s.submitted_on}" if s.submitted_on else "")
              + (f"; decision {s.decision} on {s.decided_on}" if s.decision and s.decision != s.status else "")
              + f")\n  {s.title}"
              + (f"\n  folder: {s.folder}" if args.verbose else "") for s in subs]
