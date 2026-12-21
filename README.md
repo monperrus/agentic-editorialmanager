@@ -1,34 +1,44 @@
 # agentic-editorialmanager
 
-Drive [Editorial Manager](https://www.editorialmanager.com) (Aries Systems) as a reviewer or an
-author, without a browser: a Python library and a CLI for coding agents and scripts. Sibling of
+Drive [Editorial Manager](https://www.editorialmanager.com) (Aries Systems) without a browser: a
+Python library and a CLI for coding agents and scripts, meant to cover everything a user does on
+the site, in every role. Sibling of
 [agentic-scholarone](https://github.com/monperrus/agentic-scholarone) for ScholarOne.
 
 What it does today, on any journal (`https://www.editorialmanager.com/<journal>/`):
 
-* sign in without a password, with the Elsevier identity session or with ORCID (e.g. Springer
-  journals such as EMSE), from cookies imported from Chrome or Firefox;
-* reviewer menu counts (new invitations, assignments, completed);
-* list pending review invitations: number, title, type, editor, authors, keywords, classifications;
-* decline an invitation, with an optional message to the editor;
-* as author, list your manuscripts in every Author Main Menu folder, with status and decision;
-* save a new manuscript from a kit file (files, authors, questionnaire, title, abstract, ...) as a
-  draft, up to "Build PDF for Approval"; submitting it (`approve`) and deleting a draft are
-  separate steps.
+* **Sign-in**, without a password: with the Elsevier identity session or with ORCID (e.g. Springer
+  journals such as EMSE), from cookies imported from Chrome or Firefox.
+* **Author**
+  * list your manuscripts in every Author Main Menu folder, with status and decision;
+  * save a new manuscript from a kit file (files, authors, questionnaire, title, abstract,
+    comments) as a draft, up to "Build PDF for Approval";
+  * approve a built submission (sends it to the editorial office), or delete a draft.
+* **Reviewer**
+  * menu counts (new invitations, assignments, completed);
+  * list pending invitations: number, title, type, editor, authors, keywords, classifications;
+  * decline an invitation, with an optional message to the editor.
+
+Not yet: revisions and their response letter, accepting an invitation and submitting a review,
+the editor role.
 
 Editorial Manager has no public API. This client speaks the web app's own protocol: ASP.NET forms
-and the invitation grid, whose first rows the page carries inline as JSON.
+and postbacks, form-list handlers, and grids whose first rows the page carries inline as JSON.
 
-> ⚠️ Editorial Manager is a live production system. Reading needs no care. **Declining,
-> saving a draft, approving and removing are outward-facing**: declining tells the editor at once,
-> `save-draft` creates a draft on the journal (editors do not see it), `approve` sends the manuscript to the editorial office,
-> `remove-draft` deletes for good. None can be undone. The CLI refuses each without `--yes`.
+> ⚠️ Editorial Manager is a live production system. Reading needs no care. **Saving a draft,
+> approving, removing and declining are outward-facing**: `save-draft` creates a draft on the
+> journal (editors do not see it), `approve` sends the manuscript to the editorial office,
+> `remove-draft` deletes for good, `decline` tells the editor at once. None can be undone. The CLI
+> refuses each without `--yes`.
 
 ## Install
 
 ```bash
-pip install agentic-editorialmanager
+pip install git+https://github.com/monperrus/agentic-editorialmanager
 ```
+
+Not on PyPI: it depends on [agentic-orcid](https://github.com/monperrus/agentic-orcid) from its git
+repository.
 
 Python ≥ 3.10.
 
@@ -60,22 +70,33 @@ identity provider (default `ELSEVIER`).
 
 ## CLI
 
+Every command takes `-j JOURNAL` (default `$EM_JOURNAL`) and `--json` for machine output.
+
+Author:
+
 ```bash
-export EM_JOURNAL=cose                           # or -j cose on each command
-agentic-editorialmanager menu
-agentic-editorialmanager invitations -v          # --json for machine output
-agentic-editorialmanager decline COSE-D-26-01234 --reason "Out of my area; try Dr. X."   # says what it would do
-agentic-editorialmanager decline COSE-D-26-01234 --reason "..." --yes                     # sends
-agentic-editorialmanager submissions -j emse     # your manuscripts as author, with status and decision
-agentic-editorialmanager save-draft kit.toml -j emse          # lists the actions, sends nothing
-agentic-editorialmanager save-draft kit.toml -j emse --yes    # creates the draft, builds the PDF
-agentic-editorialmanager approve EMSE-S-26-01234 -j emse --yes       # submits, after viewing the PDF
-agentic-editorialmanager remove-draft 12048 -j emse --yes            # docid from `submissions`
+export EM_JOURNAL=emse                           # or -j emse on each command
+agentic-editorialmanager submissions -v          # your manuscripts, status, decision; -v adds the folder
+agentic-editorialmanager submissions --folder "Submissions Being Processed"
+agentic-editorialmanager save-draft kit.toml          # lists the actions, sends nothing
+agentic-editorialmanager save-draft kit.toml --yes    # creates the draft, builds the PDF
+agentic-editorialmanager approve EMSE-S-26-01234 --yes       # submits, after viewing the PDF
+agentic-editorialmanager remove-draft 12048 --yes            # docid from `submissions`
 ```
 
-A kit is a TOML file; paths are relative to it:
+Reviewer:
+
+```bash
+agentic-editorialmanager menu -j cose
+agentic-editorialmanager invitations -j cose -v  # -v adds authors, keywords, classifications
+agentic-editorialmanager decline COSE-D-26-01234 -j cose --reason "Out of my area; try Dr. X."   # says what it would do
+agentic-editorialmanager decline COSE-D-26-01234 -j cose --reason "..." --yes                     # sends
+```
+
+A kit is a TOML file; paths are relative to it. Unknown keys are refused:
 
 ```toml
+journal = "emse"                          # optional: used when -j and EM_JOURNAL are not given
 article_type = "Research Papers"          # as the journal names it
 title = "..."
 abstract_file = "abstract.txt"            # or abstract = "..."
@@ -89,12 +110,13 @@ type = "Title Page containing ALL Author Contact Info"
 [[files]]
 path = "paper.pdf"
 type = "Manuscript"
+description = "Main text"                 # optional file description
 
 [[authors]]                               # in order; `me = true` is the submitting account
 me = true
 [[authors]]
 title = "Dr."
-first = "Ada"
+first = "Ada"                             # also optional `middle` and `degree`
 last = "Lovelace"
 email = "ada@example.org"
 institution = "KTH Royal Institute of Technology"   # must match one entry of the journal's list
@@ -120,17 +142,17 @@ error, 2 refused (no `--yes`) or usage, 3 sign-in needed.
 ```python
 from agentic_editorialmanager import EditorialManagerSession
 
+em = EditorialManagerSession("emse")             # signs in with ORCID on Springer journals
+for s in em.submissions():                       # author: every Author Main Menu folder
+    print(s.ms_number, s.status, s.decision)
+res = em.save_draft("kit.toml", say=print)       # outward-facing: creates the draft, builds the PDF
+print(res.docid)                                 # em.approve(ms_number) submits, once the PDF is checked
+
 em = EditorialManagerSession("cose")             # identity cookies from the secret store
-print(em.reviewer_menu())                        # {'new_reviewer_invitations': 2, ...}
+print(em.reviewer_menu())                        # reviewer: {'new_reviewer_invitations': 2, ...}
 for inv in em.invitations():
     print(inv.ms_number, inv.title, inv.invited_on, inv.editor)
 em.decline("COSE-D-26-01234", reason="...")      # outward-facing; raises unless the server confirms
-
-for s in EditorialManagerSession("emse").submissions():   # signs in with ORCID on Springer journals
-    print(s.ms_number, s.status, s.decision)
-
-res = EditorialManagerSession("emse").save_draft("kit.toml", say=print)   # creates the draft
-print(res.docid)                                 # em.approve(ms_number) submits, once the PDF is checked
 ```
 
 Every state-changing action is appended to `em_actions.jsonl` in the state directory
@@ -138,16 +160,10 @@ Every state-changing action is appended to `em_actions.jsonl` in the state direc
 
 ## How it works
 
-Identity sign-in and reviewer pages:
+Identity sign-in:
 
 1. `GET id.editorialmanager.com/api/v1/journal/<journal>/authenticate?newRegistration=false` with
    header `X-Identity-Provider: ELSEVIER` and the identity cookie sets the journal's `EMSessionID`.
-2. `POST <journal>/Default.aspx` with `__EVENTTARGET=RoleDropdown&RoleDropdown=reviewer` (plus the
-   page's view state) switches the session to the reviewer role; without it the reviewer pages
-   answer with a "Security Warning" error page.
-3. `GET Reviewer_NewInvitations.aspx`: rows are in the third argument of `new fgrid.fg(...)`.
-4. Decline: `GET reviewer_decline.asp?docid=…&ms_num=…&msid=…`, then `POST reviewer_decline2.asp`
-   with `docID, rev, ms_num, msid, reason`; the answer is "Decline Review Confirmation".
 
 ORCID sign-in (`login.asp` has `hdnUseOrcidLogin=True`):
 
@@ -180,6 +196,15 @@ Submission wizard (all ASP.NET postbacks of the page's form, `SessionThreadIdFie
    builds the PDF. Required answers are checked by the server only here (`hdnErrorMsg`).
 5. Approve or remove: `POST process_submission_decision.asp?docid=…&eid=4` (approve) or `eid=23`
    (remove), with the folder page's `csrfToken`.
+
+Reviewer pages:
+
+1. `POST <journal>/Default.aspx` with `__EVENTTARGET=RoleDropdown&RoleDropdown=reviewer` (plus the
+   page's view state) switches the session to the reviewer role; without it the reviewer pages
+   answer with a "Security Warning" error page.
+2. `GET Reviewer_NewInvitations.aspx`: rows are in the third argument of `new fgrid.fg(...)`.
+3. Decline: `GET reviewer_decline.asp?docid=…&ms_num=…&msid=…`, then `POST reviewer_decline2.asp`
+   with `docID, rev, ms_num, msid, reason`; the answer is "Decline Review Confirmation".
 
 ## Development
 
