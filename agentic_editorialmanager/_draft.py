@@ -1,4 +1,4 @@
-"""Submit a new manuscript as author, from a kit file, up to "Build PDF for Approval".
+"""Save a new manuscript as a draft (author), from a kit file, up to "Build PDF for Approval".
 
 The wizard is driven over HTTP the way the browser drives it (protocol read from a live run):
 
@@ -71,7 +71,7 @@ class KitError(ValueError):
     """The kit is incomplete or does not fit the journal; nothing more was sent."""
 
 
-class SubmitError(RuntimeError):
+class DraftError(RuntimeError):
     """The journal stopped the submission; the draft stays in Incomplete Submissions."""
 
     def __init__(self, message: str, docid: int | None = None):
@@ -171,7 +171,7 @@ def load_kit(path: str | Path) -> Kit:
 
 
 def plan(kit: Kit) -> list[str]:
-    """The actions `submit` takes for `kit`, in order (what is shown without --yes)."""
+    """The actions `save-draft` takes for `kit`, in order (what is shown without --yes)."""
     steps = [f"start a new submission, article type {kit.article_type!r}"]
     steps += [f"attach {f.path.name} as {f.type!r}" + (f" ({f.description})" if f.description else "") for f in kit.files]
     steps.append("no suggested reviewers")
@@ -271,8 +271,11 @@ def match_question(questions: list[Question], key: str) -> list[Question]:
     return starts if len(starts) == 1 else [q for q in questions if k in _norm(q.text)]
 
 
-def answer(questions: list[Question], answers: dict[str, Any]) -> dict[str, str]:
-    """Form values for the kit's `answers`; raises KitError on an unmatched or missing answer."""
+def answer(questions: list[Question], answers: dict[str, Any], check_required: bool = True) -> dict[str, str]:
+    """Form values for the kit's `answers`; raises KitError on an unmatched or missing answer.
+
+    `check_required=False` lets required questions go unanswered (the journal then refuses the
+    PDF build): for testing the wizard on a throwaway draft without giving consents."""
     values: dict[str, str] = {}
     answered: set[int] = set()
     problems = []
@@ -295,7 +298,7 @@ def answer(questions: list[Question], answers: dict[str, Any]) -> dict[str, str]
                 problems.append(str(e))
             continue
         values[q.name] = str(val)
-    missing = [q for q in questions if q.required and q.number not in answered]
+    missing = [q for q in questions if check_required and q.required and q.number not in answered]
     problems += [f"required question not answered: {q.text[:160]!r}" for q in missing]
     if problems:
         raise KitError("; ".join(problems))
@@ -325,7 +328,7 @@ def decision_link(links: list[str], eid: int) -> str:
 
 # ---- the wizard ----------------------------------------------------------------------------------
 @dataclass
-class SubmitResult:
+class DraftResult:
     docid: int
     title: str
     status: str = "Building PDF"
@@ -335,11 +338,11 @@ class SubmitResult:
         return asdict(self)
 
 
-class Submitter:
+class DraftBuilder:
     """One run of the submission wizard for `kit` on the session's journal."""
 
-    def __init__(self, em: EditorialManagerSession, kit: Kit, say=None):
-        self.em, self.kit = em, kit
+    def __init__(self, em: EditorialManagerSession, kit: Kit, say=None, check_required: bool = True):
+        self.em, self.kit, self.check_required = em, kit, check_required
         self.say = say or (lambda msg: None)
         self.docid: int | None = None
         self.thread = ""
@@ -352,10 +355,10 @@ class Submitter:
     def page(self, name: str) -> tuple[str, str]:
         return self.em._page(f"{name}?SessionThreadIdField={self.thread}")
 
-    def fail(self, msg: str) -> SubmitError:
-        return SubmitError(msg, self.docid)
+    def fail(self, msg: str) -> DraftError:
+        return DraftError(msg, self.docid)
 
-    def run(self) -> SubmitResult:
+    def run(self) -> DraftResult:
         problems = self.kit.problems()
         if problems:
             raise KitError("; ".join(problems))
@@ -366,7 +369,7 @@ class Submitter:
         self.additional_information()
         self.comments()
         self.manuscript_data()
-        return SubmitResult(self.docid or 0, self.kit.title, log=self.log)
+        return DraftResult(self.docid or 0, self.kit.title, log=self.log)
 
     def select_article_type(self) -> None:
         url, html = self.em._page("submit_manuscript.asp", referer="AuthorMainMenu.aspx")
@@ -453,7 +456,7 @@ class Submitter:
 
     def additional_information(self) -> None:
         url, html = self.page("SubAuthorForm.aspx")
-        values = answer(parse_questionnaire(html), self.kit.answers)
+        values = answer(parse_questionnaire(html), self.kit.answers, self.check_required)
         url, html = self.em._submit(Form.of(html, "form1", url), "proceedButton", **values)
         self._step(f"questionnaire: {len(values)} answers")
 

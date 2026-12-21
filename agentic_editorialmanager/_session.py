@@ -242,30 +242,30 @@ class EditorialManagerSession:
             out += parse_author_folder(self._get(f["url"], referer="AuthorMainMenu.aspx"), name)
         return out
 
-    def submit(self, kit, say=None):
-        """Submit `kit` (a `Kit`, or a path to a kit file) up to "Build PDF for Approval".
+    def save_draft(self, kit, say=None):
+        """Save `kit` (a `Kit`, or a path to a kit file) as a draft, up to "Build PDF for Approval".
 
-        Outward-facing: the draft is created on the journal. Returns a `SubmitResult`; raises
-        `KitError` (kit does not fit, possibly after the draft was created) or `SubmitError`
+        Not a submission: nothing reaches the editors until `approve`. The draft is created on the journal. Returns a `DraftResult`; raises
+        `KitError` (kit does not fit, possibly after the draft was created) or `DraftError`
         (journal refused); both carry the draft's docid when there is one.
         """
-        from ._submit import Submitter, load_kit
+        from ._draft import DraftBuilder, load_kit
 
         kit = load_kit(kit) if not hasattr(kit, "files") else kit
-        sub = Submitter(self, kit, say)
+        sub = DraftBuilder(self, kit, say)
         try:
             result = sub.run()
         except Exception as e:
-            self._log("submit", title=kit.title, docid=sub.docid, ok=False, error=str(e)[:300])
+            self._log("save_draft", title=kit.title, docid=sub.docid, ok=False, error=str(e)[:300])
             if sub.docid and not getattr(e, "docid", None):
                 e.docid = sub.docid  # type: ignore[attr-defined]
             raise
-        self._log("submit", title=kit.title, docid=result.docid, ok=True)
+        self._log("save_draft", title=kit.title, docid=result.docid, ok=True)
         return result
 
     def remove_draft(self, docid: int) -> str:
         """Delete an incomplete (or not yet approved) submission. Irreversible."""
-        from ._submit import decide
+        from ._draft import decide
 
         title = decide(self, int(docid), 23, ("Incomplete Submissions", "Submissions Waiting for Author's Approval"))
         self._log("remove_draft", docid=int(docid), ok=True)
@@ -273,7 +273,7 @@ class EditorialManagerSession:
 
     def approve(self, ms_number: str) -> str:
         """Approve the built PDF of `ms_number`: the submission goes to the editorial office. Irreversible."""
-        from ._submit import decide
+        from ._draft import decide
 
         folder = "Submissions Waiting for Author's Approval"
         rows = [s for s in self.submissions(folder) if s.ms_number == ms_number]

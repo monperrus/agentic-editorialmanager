@@ -12,15 +12,16 @@ What it does today, on any journal (`https://www.editorialmanager.com/<journal>/
 * list pending review invitations: number, title, type, editor, authors, keywords, classifications;
 * decline an invitation, with an optional message to the editor;
 * as author, list your manuscripts in every Author Main Menu folder, with status and decision;
-* submit a new manuscript from a kit file (files, authors, questionnaire, title, abstract, ...) up
-  to "Build PDF for Approval"; approve it, or delete a draft, as separate steps.
+* save a new manuscript from a kit file (files, authors, questionnaire, title, abstract, ...) as a
+  draft, up to "Build PDF for Approval"; submitting it (`approve`) and deleting a draft are
+  separate steps.
 
 Editorial Manager has no public API. This client speaks the web app's own protocol: ASP.NET forms
 and the invitation grid, whose first rows the page carries inline as JSON.
 
 > ⚠️ Editorial Manager is a live production system. Reading needs no care. **Declining,
-> submitting, approving and removing are outward-facing**: declining tells the editor at once,
-> `submit` creates a draft on the journal, `approve` sends the manuscript to the editorial office,
+> saving a draft, approving and removing are outward-facing**: declining tells the editor at once,
+> `save-draft` creates a draft on the journal (editors do not see it), `approve` sends the manuscript to the editorial office,
 > `remove-draft` deletes for good. None can be undone. The CLI refuses each without `--yes`.
 
 ## Install
@@ -66,10 +67,10 @@ agentic-editorialmanager invitations -v          # --json for machine output
 agentic-editorialmanager decline COSE-D-26-01234 --reason "Out of my area; try Dr. X."   # says what it would do
 agentic-editorialmanager decline COSE-D-26-01234 --reason "..." --yes                     # sends
 agentic-editorialmanager submissions -j emse     # your manuscripts as author, with status and decision
-agentic-editorialmanager submit kit.toml -j emse          # lists the actions, sends nothing
-agentic-editorialmanager submit kit.toml -j emse --yes    # creates the draft, builds the PDF
-agentic-editorialmanager approve EMSE-S-26-01234 -j emse --yes   # after viewing the PDF in the browser
-agentic-editorialmanager remove-draft 12048 -j emse --yes        # docid from `submissions`
+agentic-editorialmanager save-draft kit.toml -j emse          # lists the actions, sends nothing
+agentic-editorialmanager save-draft kit.toml -j emse --yes    # creates the draft, builds the PDF
+agentic-editorialmanager approve EMSE-S-26-01234 -j emse --yes       # submits, after viewing the PDF
+agentic-editorialmanager remove-draft 12048 -j emse --yes            # docid from `submissions`
 ```
 
 A kit is a TOML file; paths are relative to it:
@@ -107,7 +108,7 @@ country = "se"
 ```
 
 Consents in the questionnaire (terms, data sharing) are only ever answered from `[answers]`; a
-required question left out stops `submit` before anything is posted on that page. When the journal
+required question left out stops `save-draft` before anything is posted on that page. When the journal
 stops a submission midway, the draft stays in Incomplete Submissions and the error says how to
 finish it in the browser or delete it.
 
@@ -128,8 +129,8 @@ em.decline("COSE-D-26-01234", reason="...")      # outward-facing; raises unless
 for s in EditorialManagerSession("emse").submissions():   # signs in with ORCID on Springer journals
     print(s.ms_number, s.status, s.decision)
 
-res = EditorialManagerSession("emse").submit("kit.toml", say=print)   # outward-facing: creates the draft
-print(res.docid)                                 # then em.approve(ms_number) once the PDF is checked
+res = EditorialManagerSession("emse").save_draft("kit.toml", say=print)   # creates the draft
+print(res.docid)                                 # em.approve(ms_number) submits, once the PDF is checked
 ```
 
 Every state-changing action is appended to `em_actions.jsonl` in the state directory

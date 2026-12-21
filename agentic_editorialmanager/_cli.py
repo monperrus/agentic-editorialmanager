@@ -16,7 +16,7 @@ from pathlib import Path
 from . import _auth
 from ._auth import AuthError
 from ._session import EditorialManagerSession, PageError
-from ._submit import KitError, SubmitError
+from ._draft import KitError, DraftError
 
 
 def _journal(args) -> str:
@@ -113,8 +113,8 @@ def cmd_decline(args) -> None:
     _out(args, {"ms_number": args.ms_number, "declined": True}, msg)
 
 
-def cmd_submit(args) -> None:
-    from ._submit import load_kit, plan
+def cmd_save_draft(args) -> None:
+    from ._draft import load_kit, plan
 
     kit = load_kit(args.kit)
     problems = kit.problems()
@@ -125,11 +125,11 @@ def cmd_submit(args) -> None:
         raise SystemExit("error: give --journal, `journal = ...` in the kit, or EM_JOURNAL")
     if not args.yes:
         steps = plan(kit)
-        print(f"would submit on {journal}:\n" + "\n".join(f"  {i}. {s}" for i, s in enumerate(steps, 1))
+        print(f"would save a draft on {journal}:\n" + "\n".join(f"  {i}. {s}" for i, s in enumerate(steps, 1))
               + "\nThe draft is created on the journal; nothing is approved. Add --yes to run.", file=sys.stderr)
         raise SystemExit(2)
     say = None if args.json else (lambda m: print(m, file=sys.stderr))
-    res = EditorialManagerSession(journal).submit(kit, say=say)
+    res = EditorialManagerSession(journal).save_draft(kit, say=say)
     _out(args, res.as_dict(), f"draft {res.docid}: PDF being built. Check it with "
          f"`agentic-editorialmanager submissions -j {journal}`, view it in the browser, then "
          f"`agentic-editorialmanager approve <ms-number> -j {journal} --yes`.")
@@ -189,11 +189,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--reason", default="", help="message to the editor (optional)")
     s.add_argument("--yes", action="store_true", help="really send; without it, only says what would happen")
     s.set_defaults(func=cmd_decline)
-    s = sub.add_parser("submit", parents=[common],
-                       help="submit a new manuscript from a kit file, up to the PDF for approval (outward-facing)")
+    s = sub.add_parser("save-draft", parents=[common],
+                       help="save a new manuscript from a kit file as a draft on the journal, up to the PDF for "
+                            "approval; nothing reaches the editors until `approve`")
     s.add_argument("kit", help="kit file (TOML): article type, files, authors, answers, title, abstract, ...")
     s.add_argument("--yes", action="store_true", help="really run; without it, only lists the actions")
-    s.set_defaults(func=cmd_submit)
+    s.set_defaults(func=cmd_save_draft)
     s = sub.add_parser("remove-draft", parents=[common],
                        help="delete an incomplete or not yet approved submission (irreversible)")
     s.add_argument("docid", type=int, help="the draft's document id (`submissions` shows it)")
@@ -223,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
     except KitError as e:
         print(f"kit error: {e}" + _draft_hint(e), file=sys.stderr)
         return 2
-    except (PageError, KeyError, SubmitError) as e:
+    except (PageError, KeyError, DraftError) as e:
         print(f"error: {e.args[0] if e.args else e}" + _draft_hint(e), file=sys.stderr)
         return 1
     return 0

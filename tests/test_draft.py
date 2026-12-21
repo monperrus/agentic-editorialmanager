@@ -9,17 +9,17 @@ from pathlib import Path
 import pytest
 
 from agentic_editorialmanager import Cookie, EditorialManagerSession
-from agentic_editorialmanager._submit import (
+from agentic_editorialmanager._draft import (
     KitError,
-    SubmitError,
-    Submitter,
+    DraftError,
+    DraftBuilder,
     answer,
     load_kit,
     parse_questionnaire,
     plan,
 )
 
-FIX = Path(__file__).parent / "fixtures" / "submit"
+FIX = Path(__file__).parent / "fixtures" / "draft"
 BASE = "https://www.editorialmanager.com/demo/"
 
 
@@ -164,7 +164,7 @@ def em(tmp_path, monkeypatch):
     s = EditorialManagerSession("demo", cookies=[Cookie("x", "y", "id.editorialmanager.com", "/", 4102444800)])
     s._authenticated, s._role = True, "author"
     s.http = Journal()
-    monkeypatch.setattr(Submitter, "_multipart", staticmethod(lambda data, file: (data, file.name)))
+    monkeypatch.setattr(DraftBuilder, "_multipart", staticmethod(lambda data, file: (data, file.name)))
     return s
 
 
@@ -205,8 +205,8 @@ def test_questionnaire():
         answer(qs, {"color of the sky": "blue", "journal first": "No", "Q27": "I understand", "Q36": True})
 
 
-def test_submit_flow(em, kit):
-    res = em.submit(kit)
+def test_save_draft_flow(em, kit):
+    res = em.save_draft(kit)
     j = em.http
     assert res.docid == 777
     assert j.posts[0][1]["ddlArticleType"] == "9"
@@ -229,19 +229,19 @@ def test_submit_flow(em, kit):
 
 def test_build_refused_keeps_draft(em, kit):
     em.http.build_error = "Required information is missing from the &lt;a href=&quot;#&quot;&gt;Additional Information&lt;/a&gt; step."
-    with pytest.raises(SubmitError, match="did not build the PDF: Required information is missing from the "
+    with pytest.raises(DraftError, match="did not build the PDF: Required information is missing from the "
                                           "Additional Information step") as e:
-        em.submit(kit)
+        em.save_draft(kit)
     assert e.value.docid == 777
 
 
 def test_ambiguous_institution(em, kit):
     kit.authors[0].institution = "KTH"
-    with pytest.raises(SubmitError, match="institution 'KTH' of Ada Lovelace: 0 matches; candidates: KTH Royal"):
-        em.submit(kit)
+    with pytest.raises(DraftError, match="institution 'KTH' of Ada Lovelace: 0 matches; candidates: KTH Royal"):
+        em.save_draft(kit)
     kit.authors[0].institution_id = "7655"
     em.http = type(em.http)()
-    assert em.submit(kit).docid == 777
+    assert em.save_draft(kit).docid == 777
 
 
 def test_remove_draft(em):

@@ -54,20 +54,20 @@ def test_journal_required(monkeypatch):
         _cli.main(["invitations"])
 
 
-def test_submit_without_yes_lists_actions(tmp_path, capsys):
+def test_save_draft_without_yes_lists_actions(tmp_path, capsys):
     (tmp_path / "p.pdf").write_bytes(b"%PDF")
     (tmp_path / "k.toml").write_text('article_type = "Research Papers"\ntitle = "T"\nabstract = "A"\nno_funding = true\n'
                                      '[[files]]\npath = "p.pdf"\ntype = "Manuscript"\n')
     with pytest.raises(SystemExit) as e:
-        _cli.main(["submit", str(tmp_path / "k.toml"), "-j", "demo"])
+        _cli.main(["save-draft", str(tmp_path / "k.toml"), "-j", "demo"])
     assert e.value.code == 2
     err = capsys.readouterr().err
-    assert "would submit on demo" in err and "attach p.pdf as 'Manuscript'" in err and "--yes" in err
+    assert "would save a draft on demo" in err and "attach p.pdf as 'Manuscript'" in err and "--yes" in err
 
 
-def test_submit_bad_kit(tmp_path, capsys):
+def test_save_draft_bad_kit(tmp_path, capsys):
     (tmp_path / "k.toml").write_text('article_type = "Research Papers"\n')
-    assert _cli.main(["submit", str(tmp_path / "k.toml"), "-j", "demo"]) == 2
+    assert _cli.main(["save-draft", str(tmp_path / "k.toml"), "-j", "demo"]) == 2
     assert "kit error: title is missing" in capsys.readouterr().err
 
 
