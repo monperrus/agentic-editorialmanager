@@ -19,15 +19,14 @@ import agentic_orcid
 
 from . import _auth, _orcid
 from ._auth import AuthError, Cookie
+from ._forms import Form, page_title
 from ._parse import (
     Invitation,
     Submission,
     decline_params,
-    page_title,
     parse_author_folder,
     parse_author_menu,
     parse_decline_confirmation,
-    parse_form,
     parse_invitations,
     parse_reviewer_menu,
 )
@@ -91,9 +90,15 @@ class EditorialManagerSession:
         r = self.http.get(self.url(page), headers={"Referer": self.url(referer)})
         return self._check(r)
 
-    def _post(self, page: str, data: dict[str, str], referer: str) -> str:
-        r = self.http.post(self.url(page), data=data, headers={"Referer": self.url(referer)})
-        return self._check(r)
+    def _page(self, page: str, referer: str = "Default.aspx") -> tuple[str, str]:
+        """(final URL, HTML) of `page`, following redirects (wizard pages carry state in the URL)."""
+        r = self.http.get(self.url(page), headers={"Referer": self.url(referer)})
+        return r.url, self._check(r)
+
+    def _submit(self, form: Form, target: str = "", **values: str) -> tuple[str, str]:
+        """Post `form` back as the browser would for a press on `target`; (final URL, HTML)."""
+        r = self.http.post(form.url, data=form.postback(target, **values), headers={"Referer": form.page_url})
+        return r.url, self._check(r)
 
     def _check(self, r) -> str:
         if r.status_code != 200:
@@ -177,11 +182,10 @@ class EditorialManagerSession:
             self.authenticate()
         if self._role == role:
             return
-        html = self._get("Default.aspx")
-        action, fields = parse_form(html, "navMenuForm")
-        if fields.get("RoleDropdown") != role:
-            fields.update({"__EVENTTARGET": "RoleDropdown", "__EVENTARGUMENT": "", "RoleDropdown": role})
-            self._post(action or "Default.aspx", fields, referer="Default.aspx")
+        url, html = self._page("Default.aspx")
+        form = Form.of(html, "navMenuForm", url)
+        if form.fields.get("RoleDropdown") != role:
+            self._submit(form, "RoleDropdown", RoleDropdown=role)
         self._role = role
 
     # ---- reviewer -------------------------------------------------------------------------
@@ -209,12 +213,13 @@ class EditorialManagerSession:
         inv = self.invitation(ms_number)
         if not inv.decline_url:
             raise PageError(f"{ms_number}: the invitation offers no decline link")
-        html = self._get(inv.decline_url, referer="Reviewer_NewInvitations.aspx")
-        action, fields = parse_form(html, "declineForm")
-        if fields.get("ms_num") != ms_number:
-            raise PageError(f"decline form is for {fields.get('ms_num')!r}, not {ms_number!r}")
-        fields["reason"] = reason
-        result = self._post(action or "reviewer_decline2.asp", fields, referer=inv.decline_url)
+        url, html = self._page(inv.decline_url, referer="Reviewer_NewInvitations.aspx")
+        form = Form.of(html, "declineForm", url)
+        if form.fields.get("ms_num") != ms_number:
+            raise PageError(f"decline form is for {form.fields.get('ms_num')!r}, not {ms_number!r}")
+        if not form.action:
+            form.action = "reviewer_decline2.asp"
+        _, result = self._submit(form, reason=reason)
         ok = parse_decline_confirmation(result, ms_number)
         self._log("decline", ms_number=ms_number, reason=reason, ok=ok,
                   params=decline_params(inv.decline_url))
@@ -236,6 +241,49 @@ class EditorialManagerSession:
                 continue
             out += parse_author_folder(self._get(f["url"], referer="AuthorMainMenu.aspx"), name)
         return out
+
+    def submit(self, kit, say=None):
+        """Submit `kit` (a `Kit`, or a path to a kit file) up to "Build PDF for Approval".
+
+        Outward-facing: the draft is created on the journal. Returns a `SubmitResult`; raises
+        `KitError` (kit does not fit, possibly after the draft was created) or `SubmitError`
+        (journal refused); both carry the draft's docid when there is one.
+        """
+        from ._submit import Submitter, load_kit
+
+        kit = load_kit(kit) if not hasattr(kit, "files") else kit
+        sub = Submitter(self, kit, say)
+        try:
+            result = sub.run()
+        except Exception as e:
+            self._log("submit", title=kit.title, docid=sub.docid, ok=False, error=str(e)[:300])
+            if sub.docid and not getattr(e, "docid", None):
+                e.docid = sub.docid  # type: ignore[attr-defined]
+            raise
+        self._log("submit", title=kit.title, docid=result.docid, ok=True)
+        return result
+
+    def remove_draft(self, docid: int) -> str:
+        """Delete an incomplete (or not yet approved) submission. Irreversible."""
+        from ._submit import decide
+
+        title = decide(self, int(docid), 23, ("Incomplete Submissions", "Submissions Waiting for Author's Approval"))
+        self._log("remove_draft", docid=int(docid), ok=True)
+        return f"Submission {docid} removed ({title})."
+
+    def approve(self, ms_number: str) -> str:
+        """Approve the built PDF of `ms_number`: the submission goes to the editorial office. Irreversible."""
+        from ._submit import decide
+
+        folder = "Submissions Waiting for Author's Approval"
+        rows = [s for s in self.submissions(folder) if s.ms_number == ms_number]
+        if not rows:
+            raise KeyError(f"{ms_number} is not waiting for your approval on {self.journal}")
+        if rows[0].status.lower() != "needs approval":
+            raise PageError(f"{ms_number} is {rows[0].status!r}, not 'Needs Approval': view and check the PDF first")
+        title = decide(self, int(rows[0].docid), 4, (folder,))
+        self._log("approve", ms_number=ms_number, docid=int(rows[0].docid), ok=True)
+        return f"{ms_number} approved and sent to the journal ({title})."
 
     # ---- worklog --------------------------------------------------------------------------
     def _log(self, action: str, **fields) -> None:

@@ -16,6 +16,7 @@ from pathlib import Path
 from . import _auth
 from ._auth import AuthError
 from ._session import EditorialManagerSession, PageError
+from ._submit import KitError, SubmitError
 
 
 def _journal(args) -> str:
@@ -93,7 +94,7 @@ def cmd_invitations(args) -> None:
 
 def cmd_submissions(args) -> None:
     subs = EditorialManagerSession(_journal(args)).submissions(args.folder)
-    lines = [f"{s.ms_number}  {s.status}  (since {s.status_date}; submitted {s.submitted_on}"
+    lines = [f"{s.ms_number or 'draft ' + s.docid}  {s.status}  (since {s.status_date}; submitted {s.submitted_on}"
              + (f"; decision {s.decision} on {s.decided_on}" if s.decision and s.decision != s.status else "")
              + f")\n  {s.title}"
              + (f"\n  folder: {s.folder}" if args.verbose else "") for s in subs]
@@ -110,6 +111,46 @@ def cmd_decline(args) -> None:
         raise SystemExit(2)
     msg = em.decline(args.ms_number, args.reason)
     _out(args, {"ms_number": args.ms_number, "declined": True}, msg)
+
+
+def cmd_submit(args) -> None:
+    from ._submit import load_kit, plan
+
+    kit = load_kit(args.kit)
+    problems = kit.problems()
+    if problems:
+        raise KitError("; ".join(problems))
+    journal = args.journal or kit.journal or os.environ.get("EM_JOURNAL", "")
+    if not journal:
+        raise SystemExit("error: give --journal, `journal = ...` in the kit, or EM_JOURNAL")
+    if not args.yes:
+        steps = plan(kit)
+        print(f"would submit on {journal}:\n" + "\n".join(f"  {i}. {s}" for i, s in enumerate(steps, 1))
+              + "\nThe draft is created on the journal; nothing is approved. Add --yes to run.", file=sys.stderr)
+        raise SystemExit(2)
+    say = None if args.json else (lambda m: print(m, file=sys.stderr))
+    res = EditorialManagerSession(journal).submit(kit, say=say)
+    _out(args, res.as_dict(), f"draft {res.docid}: PDF being built. Check it with "
+         f"`agentic-editorialmanager submissions -j {journal}`, view it in the browser, then "
+         f"`agentic-editorialmanager approve <ms-number> -j {journal} --yes`.")
+
+
+def cmd_remove_draft(args) -> None:
+    em = EditorialManagerSession(_journal(args))
+    if not args.yes:
+        print(f"would permanently delete submission {args.docid} on {em.journal} (incomplete or not yet approved)."
+              " Add --yes to delete.", file=sys.stderr)
+        raise SystemExit(2)
+    _out(args, {"docid": args.docid, "removed": True}, em.remove_draft(args.docid))
+
+
+def cmd_approve(args) -> None:
+    em = EditorialManagerSession(_journal(args))
+    if not args.yes:
+        print(f"would approve {args.ms_number} on {em.journal}: the submission goes to the editorial office and "
+              "cannot be taken back. View the built PDF first. Add --yes to approve.", file=sys.stderr)
+        raise SystemExit(2)
+    _out(args, {"ms_number": args.ms_number, "approved": True}, em.approve(args.ms_number))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -148,7 +189,28 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--reason", default="", help="message to the editor (optional)")
     s.add_argument("--yes", action="store_true", help="really send; without it, only says what would happen")
     s.set_defaults(func=cmd_decline)
+    s = sub.add_parser("submit", parents=[common],
+                       help="submit a new manuscript from a kit file, up to the PDF for approval (outward-facing)")
+    s.add_argument("kit", help="kit file (TOML): article type, files, authors, answers, title, abstract, ...")
+    s.add_argument("--yes", action="store_true", help="really run; without it, only lists the actions")
+    s.set_defaults(func=cmd_submit)
+    s = sub.add_parser("remove-draft", parents=[common],
+                       help="delete an incomplete or not yet approved submission (irreversible)")
+    s.add_argument("docid", type=int, help="the draft's document id (`submissions` shows it)")
+    s.add_argument("--yes", action="store_true", help="really delete")
+    s.set_defaults(func=cmd_remove_draft)
+    s = sub.add_parser("approve", parents=[common],
+                       help="approve a built PDF: the submission goes to the journal (irreversible)")
+    s.add_argument("ms_number", help="manuscript number shown while waiting for approval")
+    s.add_argument("--yes", action="store_true", help="really approve")
+    s.set_defaults(func=cmd_approve)
     return p
+
+
+def _draft_hint(e: Exception) -> str:
+    docid = getattr(e, "docid", None)
+    return (f"\nThe draft {docid} stays in Incomplete Submissions: fix and finish it in the browser, or delete it with "
+            f"`agentic-editorialmanager remove-draft {docid} --yes`.") if docid else ""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -158,8 +220,11 @@ def main(argv: list[str] | None = None) -> int:
     except AuthError as e:
         print(f"auth error: {e}", file=sys.stderr)
         return 3
-    except (PageError, KeyError) as e:
-        print(f"error: {e.args[0] if e.args else e}", file=sys.stderr)
+    except KitError as e:
+        print(f"kit error: {e}" + _draft_hint(e), file=sys.stderr)
+        return 2
+    except (PageError, KeyError, SubmitError) as e:
+        print(f"error: {e.args[0] if e.args else e}" + _draft_hint(e), file=sys.stderr)
         return 1
     return 0
 

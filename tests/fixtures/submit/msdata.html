@@ -1,0 +1,13 @@
+<html><head><title>Manuscript Data - Demo Journal (Editorial Manager)</title></head><body>
+<form name="form1" method="post" action="./SubManuscriptData.aspx?SessionThreadIdField=t-1" id="form1">
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="vs6" />
+<input type="hidden" name="hdnErrorMsg" id="hdnErrorMsg" value="{ERROR}" />
+<textarea name="txtFullTitle" id="txtFullTitle"></textarea><input type="hidden" name="fullTitleHtml" id="fullTitleHtml" value="" />
+<textarea name="txtAbstract" id="txtAbstract"></textarea><input type="hidden" name="abstractHtml" id="abstractHtml" value="" />
+<textarea name="txtKeywords" id="txtKeywords"></textarea>
+<input id="FundingInfoNotAvailable" type="checkbox" name="FundingInfoNotAvailable" />
+</form>
+<script type="text/javascript">
+var FLAuthors; $(function(){ FLAuthors = new FormListViewModel('FLAuthors', {"HandlerPath":"/demo/FormListHandler.ashx","ControllerInitParameters":"cip","Tools":[{"BaseName":"Save","Name":"AuthorSave"}],"FormSettings":{"LoadSettings":{"ReloadForm":true,"IsFormLoaded":false,"FormMode":0,"ListItemType":0,"IsNewItem":false}},"ListItemResultCollection":[{"ListItemType":0,"IsAlternateItem":false,"ListItemData":{"IdentityValue":"me-1","IsCurrentOperator":true,"AuthorFieldValues":{"1":"Sam","3":"Submitter"}}},{"ListItemType":1,"IsAlternateItem":false,"ListItemData":{"IdentityValue":"tmpl-1","AuthorFieldValues":{}}},{"ListItemType":1,"IsAlternateItem":true,"ListItemData":{"IdentityValue":"tmpl-g","IsCollabGroup":true,"AuthorFieldValues":{}}}]}); ko.applyBindings(FLAuthors, document.getElementById('FLAuthors')); });
+</script>
+</body></html>

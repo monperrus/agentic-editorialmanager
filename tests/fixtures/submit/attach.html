@@ -1,0 +1,13 @@
+<html><head><title>Attach Files - Demo Journal (Editorial Manager)</title></head><body>
+<script type="text/javascript">
+var submissionItems; submissionItems = {"11":{"ID":11,"Description":"Title Page containing ALL Author Contact Info.","IsRequired":true},"6":{"ID":6,"Description":"Manuscript","IsRequired":true},"7":{"ID":7,"Description":"Figure","IsRequired":false}};
+function getPostObject(deliveryMethod) { var postData = new Object(); postData.docID = 777; postData.docRevision = 0; return postData; }
+</script>
+<form name="form1" method="post" action="./SubAttachFiles.aspx?SessionThreadIdField=t-1" id="form1" enctype="multipart/form-data">
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="vs2" />
+<input type="hidden" name="proceedurl" id="proceedurl" value="https://www.editorialmanager.com/demo/SubReviewPrefs.aspx?SessionThreadIdField=t-1" />
+<input type="hidden" name="hdnHasSubmissionFileItemTypes" id="hdnHasSubmissionFileItemTypes" value="True" />
+<table id="tblFileInventory"><tbody>
+{ROWS}
+</tbody></table>
+</form></body></html>

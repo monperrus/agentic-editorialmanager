@@ -19,7 +19,7 @@ from typing import Any
 
 import agentic_orcid
 
-from ._parse import page_title, parse_form
+from ._forms import page_title, parse_form
 
 POPUP = "DotNetPopUps/OrcidPopUp.aspx?authenticate=1"
 

@@ -11,6 +11,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from bs4 import BeautifulSoup
 
+from ._forms import page_title, parse_form  # noqa: F401  (re-exported: parse_form was public here)
+
 
 @dataclass
 class Invitation:
@@ -53,11 +55,6 @@ _COLUMN_FIELDS = {
     "Keywords": "keywords",
     "Classifications": "classifications",
 }
-
-
-def page_title(html: str) -> str:
-    soup = BeautifulSoup(html, "html.parser")
-    return " ".join(soup.title.get_text().split()) if soup.title else ""
 
 
 def _grid_objects(html: str) -> tuple[dict, dict]:
@@ -165,30 +162,6 @@ def parse_reviewer_menu(html: str) -> dict[str, int]:
     return counts
 
 
-def parse_form(html: str, name: str) -> tuple[str, dict[str, str]]:
-    """(action, fields) of the form `name`, with hidden/text inputs and textareas."""
-    soup = BeautifulSoup(html, "html.parser")
-    form = soup.find("form", attrs={"name": name})
-    if form is None:
-        raise ValueError(f"no form {name!r} in page {page_title(html)!r}")
-    fields: dict[str, str] = {}
-    for el in form.find_all(["input", "textarea", "select"]):
-        n = el.get("name")
-        if not n or el.get("type") in ("submit", "button", "image", "reset"):
-            continue
-        if el.name == "textarea":
-            fields[n] = el.get_text()
-        elif el.name == "select":
-            opt = el.find("option", selected=True) or el.find("option")
-            fields[n] = opt.get("value", "") if opt else ""
-        elif el.get("type") in ("checkbox", "radio"):
-            if el.has_attr("checked"):
-                fields[n] = el.get("value", "on")
-        else:
-            fields[n] = el.get("value", "")
-    return form.get("action", ""), fields
-
-
 def parse_decline_confirmation(html: str, ms_number: str) -> bool:
     """True when reviewer_decline2.asp confirms the decline of `ms_number`."""
     text = " ".join(BeautifulSoup(html, "html.parser").get_text(" ").split())
@@ -263,9 +236,9 @@ def parse_author_folder(html: str, folder: str = "") -> list[Submission]:
                 setattr(sub, attr, _cell_text(cell))
             elif name != "Action":
                 sub.extra[name] = _cell_text(cell)
-        doc = re.search(r"viewAuthorPDFs\((\d+)", cells[0])
-        sub.docid = doc.group(1) if doc else ""
+        doc = re.search(r"viewAuthorPDFs\((\d+)|id=\"score(\d+)\"|<a name=\"(\d+)\"", m.group(1))
+        sub.docid = next((g for g in doc.groups() if g), "") if doc else ""
         sub.actions = [a for a in (_cell_text(x) for x in re.findall(r"<a\b[^>]*>(.*?)</a>", cells[0], re.S)) if a]
-        if sub.ms_number:
+        if sub.ms_number or sub.docid:   # an incomplete submission has no number yet
             out.append(sub)
     return out

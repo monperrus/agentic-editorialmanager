@@ -11,14 +11,17 @@ What it does today, on any journal (`https://www.editorialmanager.com/<journal>/
 * reviewer menu counts (new invitations, assignments, completed);
 * list pending review invitations: number, title, type, editor, authors, keywords, classifications;
 * decline an invitation, with an optional message to the editor;
-* as author, list your manuscripts in every Author Main Menu folder, with status and decision.
+* as author, list your manuscripts in every Author Main Menu folder, with status and decision;
+* submit a new manuscript from a kit file (files, authors, questionnaire, title, abstract, ...) up
+  to "Build PDF for Approval"; approve it, or delete a draft, as separate steps.
 
 Editorial Manager has no public API. This client speaks the web app's own protocol: ASP.NET forms
 and the invitation grid, whose first rows the page carries inline as JSON.
 
-> ⚠️ Editorial Manager is a live production system. Reading needs no care. **Declining is
-> outward-facing**: the editor is told at once and it cannot be undone. The CLI refuses without
-> `--yes`.
+> ⚠️ Editorial Manager is a live production system. Reading needs no care. **Declining,
+> submitting, approving and removing are outward-facing**: declining tells the editor at once,
+> `submit` creates a draft on the journal, `approve` sends the manuscript to the editorial office,
+> `remove-draft` deletes for good. None can be undone. The CLI refuses each without `--yes`.
 
 ## Install
 
@@ -63,7 +66,50 @@ agentic-editorialmanager invitations -v          # --json for machine output
 agentic-editorialmanager decline COSE-D-26-01234 --reason "Out of my area; try Dr. X."   # says what it would do
 agentic-editorialmanager decline COSE-D-26-01234 --reason "..." --yes                     # sends
 agentic-editorialmanager submissions -j emse     # your manuscripts as author, with status and decision
+agentic-editorialmanager submit kit.toml -j emse          # lists the actions, sends nothing
+agentic-editorialmanager submit kit.toml -j emse --yes    # creates the draft, builds the PDF
+agentic-editorialmanager approve EMSE-S-26-01234 -j emse --yes   # after viewing the PDF in the browser
+agentic-editorialmanager remove-draft 12048 -j emse --yes        # docid from `submissions`
 ```
+
+A kit is a TOML file; paths are relative to it:
+
+```toml
+article_type = "Research Papers"          # as the journal names it
+title = "..."
+abstract_file = "abstract.txt"            # or abstract = "..."
+keywords = ["mining software repositories", "AI agents"]
+comments_file = "cover-letter.txt"        # optional: comments to the editorial office
+no_funding = true                         # funding sources are not supported yet
+
+[[files]]                                 # in order; `type` is the journal's item type label
+path = "title-page.pdf"
+type = "Title Page containing ALL Author Contact Info"
+[[files]]
+path = "paper.pdf"
+type = "Manuscript"
+
+[[authors]]                               # in order; `me = true` is the submitting account
+me = true
+[[authors]]
+title = "Dr."
+first = "Ada"
+last = "Lovelace"
+email = "ada@example.org"
+institution = "KTH Royal Institute of Technology"   # must match one entry of the journal's list
+institution_id = "7655"                   # optional Ringgold id, when the name is ambiguous
+country = "se"
+
+[answers]                                 # questionnaire: part of the question text, or "Q<n>"
+"Does the paper qualify as a journal first submission" = "No"
+"Research Square author dashboard" = "I understand"
+"Terms and conditions" = true
+```
+
+Consents in the questionnaire (terms, data sharing) are only ever answered from `[answers]`; a
+required question left out stops `submit` before anything is posted on that page. When the journal
+stops a submission midway, the draft stays in Incomplete Submissions and the error says how to
+finish it in the browser or delete it.
 
 Commands print nothing when there is nothing to report. Exit codes: 0 done, 1 page or server
 error, 2 refused (no `--yes`) or usage, 3 sign-in needed.
@@ -81,6 +127,9 @@ em.decline("COSE-D-26-01234", reason="...")      # outward-facing; raises unless
 
 for s in EditorialManagerSession("emse").submissions():   # signs in with ORCID on Springer journals
     print(s.ms_number, s.status, s.decision)
+
+res = EditorialManagerSession("emse").submit("kit.toml", say=print)   # outward-facing: creates the draft
+print(res.docid)                                 # then em.approve(ms_number) once the PDF is checked
 ```
 
 Every state-changing action is appended to `em_actions.jsonl` in the state directory
@@ -114,6 +163,22 @@ ORCID sign-in (`login.asp` has `hdnUseOrcidLogin=True`):
 Author folders: `AuthorMainMenu.aspx` lists folders with counts; each non-empty one links to a page
 (`auth_pendSubmissions.asp`, `auth_compSubmissions.asp`, ...) whose `datatable` rows are read by
 column header.
+
+Submission wizard (all ASP.NET postbacks of the page's form, `SessionThreadIdField` in every URL):
+
+1. `GET submit_manuscript.asp` → `SubSelectArticle.aspx`: `ddlArticleType`, `proceedButton`.
+2. `SubAttachFiles.aspx`: each file is a multipart `POST upload.aspx` (`upload_file` plus the
+   page's `getPostObject` fields; the first file with `act=9` as the primary file, the next ones
+   with `act=1` and their item type); a type is changed with `modifiedSubmissionItemTypes`; Proceed
+   is `act=7` with `newLocation`.
+3. `SubReviewPrefs.aspx`, `SubAuthorForm.aspx` (questionnaire tables `…_Q<n>_AnswerTbl`, fields
+   `…$Q<n>$RSP_<n>`), `SubComments.aspx` (`txtComments`, `persistPageButton`).
+4. `SubManuscriptData.aspx`: co-authors through `FormListHandler.ashx` (`LoadItem` of the page's
+   new-author template, `SaveItem`, `UpdateItemRanks`), institutions from
+   `DataHandlers/InstitutionDataHandler.ashx?st=…`; title, abstract, keywords; `proceedButton`
+   builds the PDF. Required answers are checked by the server only here (`hdnErrorMsg`).
+5. Approve or remove: `POST process_submission_decision.asp?docid=…&eid=4` (approve) or `eid=23`
+   (remove), with the folder page's `csrfToken`.
 
 ## Development
 
