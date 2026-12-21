@@ -305,6 +305,18 @@ def answer(questions: list[Question], answers: dict[str, Any], check_required: b
     return values
 
 
+def attached_files(html: str) -> dict[str, str]:
+    """{file name: selected item type id} of the Attach Files inventory (`tr.submissionItemRow`)."""
+    out = {}
+    for row in BeautifulSoup(html, "html.parser").select("tr.submissionItemRow"):
+        name = row.select_one(".fileNameCell")
+        sel = row.find("select", id=re.compile(r"^fileType_\d+$"))
+        opt = sel.find("option", selected=True) if sel else None
+        if name:
+            out[" ".join(name.get_text().split())] = str(opt.get("value", "")) if opt else ""
+    return out
+
+
 def folder_row_links(html: str) -> dict[int, list[str]]:
     """{docid: [javascript hrefs of its action links]} of an author folder page."""
     out: dict[int, list[str]] = {}
@@ -438,12 +450,13 @@ class DraftBuilder:
                 self._upload_post(upd)
             self._step(f"attached {f.path.name} as {f.type}")
         url, html = self.page("SubAttachFiles.aspx")
-        rows = dict(re.findall(r"id='fileType_(\d+)'[^>]*>.*?<option selected value='(\d+)'", html, re.S))
-        wrong = [f.path.name for f in self.kit.files if f.path.name not in html]
-        if wrong:
-            raise self.fail(f"files missing after upload: {', '.join(wrong)}")
-        if any(v == PRIMARY_TYPE for v in rows.values()):
-            raise self.fail("a file still has no item type")
+        attached = attached_files(html)
+        missing = [f.path.name for f in self.kit.files if f.path.name not in attached]
+        if missing:
+            raise self.fail(f"files missing after upload: {', '.join(missing)}")
+        untyped = [name for name, t in attached.items() if t in ("", PRIMARY_TYPE)]
+        if untyped:
+            raise self.fail(f"no item type on {', '.join(untyped)}")
         form = Form.of(html, "form1", url)
         proceed = form.fields.get("proceedurl", "")
         self._upload_post(self._upload_fields(7, "0", newLocation=proceed,

@@ -11,8 +11,8 @@ import pytest
 from agentic_editorialmanager import Cookie, EditorialManagerSession
 from agentic_editorialmanager._draft import (
     KitError,
-    DraftError,
     DraftBuilder,
+    DraftError,
     answer,
     load_kit,
     parse_questionnaire,
@@ -55,7 +55,7 @@ class Journal:
             return R(BASE + "SubSelectArticle.aspx?parentDocID=0&SessionThreadIdField=t-1", self.page("select.html"))
         if p == "SubAttachFiles.aspx":
             rows = "".join(f"<tr class='submissionItemRow' id='fileRow_{i}' data-id='{i}'><td><select id='fileType_{i}' "
-                           f"name='fileType_{i}'><option selected value='{t}'>x</option></select></td>"
+                           f"name='fileType_{i}'><option value='0'>a</option><option selected  value='{t}'>x</option></select></td>"
                            f"<td class='fileNameCell'>{n}</td></tr>" for i, (n, t) in self.files.items())
             return R(url, self.page("attach.html").replace("{ROWS}", rows))
         if p == "SubReviewPrefs.aspx":
@@ -250,3 +250,18 @@ def test_remove_draft(em):
     assert p == "process_submission_decision.asp" and data == {"csrfToken": "tok-9"}
     with pytest.raises(KeyError, match="no submission 778"):
         em.remove_draft(778)
+
+
+def test_untyped_file_stops(em, kit, monkeypatch):
+    j = em.http
+    real = j.post
+
+    def no_retype(url, data=None, multipart=None, headers=None):   # the journal ignores the type change
+        if multipart is None and data and data.get("updateOnly") == "1":
+            return R(url, '{"UploadFileInfoList":[]}')
+        return real(url, data=data, multipart=multipart, headers=headers)
+
+    monkeypatch.setattr(j, "post", no_retype)
+    with pytest.raises(DraftError, match="no item type on tp.pdf") as e:
+        em.save_draft(kit)
+    assert e.value.docid == 777
