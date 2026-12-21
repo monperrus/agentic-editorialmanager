@@ -198,3 +198,74 @@ def parse_decline_confirmation(html: str, ms_number: str) -> bool:
 def decline_params(decline_url: str) -> dict[str, str]:
     """Query parameters of a `reviewer_decline.asp?...` link."""
     return {k: v[0] for k, v in parse_qs(urlsplit(decline_url).query).items()}
+
+
+# ---- author -------------------------------------------------------------------------------------
+@dataclass
+class Submission:
+    """One row of an author folder (e.g. "Submissions Being Processed")."""
+
+    ms_number: str
+    title: str = ""
+    submitted_on: str = ""
+    status_date: str = ""
+    status: str = ""
+    decided_on: str = ""
+    decision: str = ""
+    docid: str = ""
+    folder: str = ""
+    actions: list[str] = field(default_factory=list)
+    extra: dict[str, str] = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+def parse_author_menu(html: str) -> dict[str, dict]:
+    """Author Main Menu folders: {name: {"count": n, "url": page or ""}} (no link when empty)."""
+    folders: dict[str, dict] = {}
+    for m in re.finditer(r'<(a|span)\b([^>]*)>([^<]+)</\1>\s*<span class="count">[^(<]*\((\d+)\)', html):
+        href = re.search(r'href="([^"]*)"', m.group(2))
+        name = " ".join(unescape(m.group(3)).split())
+        folders[name] = {"count": int(m.group(4)), "url": unescape(href.group(1)) if href else ""}
+    return folders
+
+
+_FOLDER_COLUMNS = {
+    "Manuscript Number": "ms_number",
+    "Title": "title",
+    "Initial Date Submitted": "submitted_on",
+    "Status Date": "status_date",
+    "Current Status": "status",
+    "Date Final Disposition Set": "decided_on",
+    "Final Disposition": "decision",
+}
+
+
+def _cell_text(html: str) -> str:
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", html)).split())
+
+
+def parse_author_folder(html: str, folder: str = "") -> list[Submission]:
+    """Rows of an author folder page (`auth_pendSubmissions.asp`, ...), columns read by header name."""
+    table = html[html.find('id="datatable"'):]
+    head = table[: table.find("</tr>")]
+    headers = [_cell_text(h) for h in re.findall(r"<th\b[^>]*>(.*?)</th>", head, re.S)]
+    out: list[Submission] = []
+    for m in re.finditer(r'<tr id=["\']?row\d+["\']?>(.*?)</tr>', html, re.S):
+        cells = re.findall(r"<td\b[^>]*>(.*?)</td>", m.group(1), re.S)
+        if len(cells) < 2:
+            continue
+        sub = Submission(ms_number="", folder=folder)
+        for name, cell in zip(headers, cells):
+            attr = _FOLDER_COLUMNS.get(name)
+            if attr:
+                setattr(sub, attr, _cell_text(cell))
+            elif name != "Action":
+                sub.extra[name] = _cell_text(cell)
+        doc = re.search(r"viewAuthorPDFs\((\d+)", cells[0])
+        sub.docid = doc.group(1) if doc else ""
+        sub.actions = [a for a in (_cell_text(x) for x in re.findall(r"<a\b[^>]*>(.*?)</a>", cells[0], re.S)) if a]
+        if sub.ms_number:
+            out.append(sub)
+    return out

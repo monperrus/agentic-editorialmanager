@@ -32,26 +32,47 @@ def _out(args, data, text: str) -> None:
         print(text)
 
 
+def _import(args, browser: str) -> None:
+    ident, orcid = _auth.import_browser(browser, Path(args.profile) if args.profile else None)
+    lines, data = [], {"browser": browser, "identity": len(ident), "orcid": len(orcid)}
+    if ident:
+        _auth.save(ident)
+        exp = _auth.expires_at(ident)
+        data["identity_expires"] = exp
+        lines.append(f"identity session stored, expires {time.strftime('%Y-%m-%d %H:%M', time.localtime(exp))}")
+    if orcid:
+        _auth.save_orcid(orcid)
+        lines.append("orcid.org session stored (shared with agentic-orcid)")
+    _out(args, data, "\n".join(lines))
+
+
 def cmd_import_firefox(args) -> None:
-    cookies = _auth.import_from_firefox(Path(args.profile) if args.profile else None)
-    _auth.save(cookies)
-    exp = _auth.expires_at(cookies)
-    _out(args, {"imported": len(cookies), "expires": exp},
-         f"identity session stored, expires {time.strftime('%Y-%m-%d %H:%M', time.localtime(exp))}")
+    _import(args, "firefox")
+
+
+def cmd_import_chrome(args) -> None:
+    _import(args, "chrome")
 
 
 def cmd_status(args) -> None:
-    cookies = _auth.load()
-    exp = _auth.expires_at(cookies)
-    left = exp - time.time()
-    data = {"expires": exp, "valid": left > 0}
+    data: dict = {}
+    lines = []
+    try:
+        exp = _auth.expires_at(_auth.load())
+        data.update(identity_expires=exp, identity_valid=exp > time.time())
+        left = exp - time.time()
+        lines.append(f"identity session expires {time.strftime('%Y-%m-%d %H:%M', time.localtime(exp))}"
+                     + (" (EXPIRED)" if left <= 0 else f" ({left / 3600:.0f} h left)"))
+    except AuthError:
+        data["identity_valid"] = False
     if args.journal or os.environ.get("EM_JOURNAL"):
-        em = EditorialManagerSession(_journal(args), cookies)
+        em = EditorialManagerSession(_journal(args))
         em.authenticate()
-        data["journal"] = em.journal
-    _out(args, data, f"identity session expires {time.strftime('%Y-%m-%d %H:%M', time.localtime(exp))}"
-         + (" (EXPIRED)" if left <= 0 else f" ({left / 3600:.0f} h left)")
-         + (f"; {data['journal']} accepts it" if "journal" in data else ""))
+        data.update(journal=em.journal, login=em.login)
+        lines.append(f"{em.journal} accepts it ({em.login})")
+    elif not lines:
+        raise AuthError("nothing stored: run `agentic-editorialmanager auth import-chrome` (or import-firefox)")
+    _out(args, data, "; ".join(lines))
 
 
 def cmd_menu(args) -> None:
@@ -68,6 +89,15 @@ def cmd_invitations(args) -> None:
             lines.append(f"  type: {i.article_type}\n  authors: {i.corresponding_author}; {i.other_authors}"
                          f"\n  keywords: {i.keywords}\n  classifications: {i.classifications}")
     _out(args, [i.as_dict() for i in invs], "\n".join(lines))
+
+
+def cmd_submissions(args) -> None:
+    subs = EditorialManagerSession(_journal(args)).submissions(args.folder)
+    lines = [f"{s.ms_number}  {s.status}  (since {s.status_date}; submitted {s.submitted_on}"
+             + (f"; decision {s.decision} on {s.decided_on}" if s.decision and s.decision != s.status else "")
+             + f")\n  {s.title}"
+             + (f"\n  folder: {s.folder}" if args.verbose else "") for s in subs]
+    _out(args, [s.as_dict() for s in subs], "\n".join(lines))
 
 
 def cmd_decline(args) -> None:
@@ -90,14 +120,18 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="command", required=True)
 
-    auth = sub.add_parser("auth", help="identity session (sign-in) management")
+    auth = sub.add_parser("auth", help="sign-in management: import and check the identity and orcid.org sessions")
     asub = auth.add_subparsers(dest="auth_command", required=True)
     s = asub.add_parser("import-firefox", parents=[common],
-                        help="copy the identity session from Firefox into the OS secret store")
+                        help="copy the identity and orcid.org sessions from Firefox into the OS secret store")
     s.add_argument("--profile", help="Firefox profile directory (default: the freshest session found)")
     s.set_defaults(func=cmd_import_firefox)
+    s = asub.add_parser("import-chrome", parents=[common],
+                        help="copy the identity and orcid.org sessions from Chrome into the OS secret store")
+    s.add_argument("--profile", help="Chrome profile directory (default: all profiles)")
+    s.set_defaults(func=cmd_import_chrome)
     s = asub.add_parser("status", parents=[common],
-                        help="show when the identity session expires; with --journal, check it signs in")
+                        help="show the stored sign-in; with --journal, sign in and say how (identity or orcid)")
     s.set_defaults(func=cmd_status)
 
     s = sub.add_parser("menu", parents=[common], help="reviewer menu counts")
@@ -105,6 +139,10 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("invitations", parents=[common], help="pending reviewer invitations")
     s.add_argument("--verbose", "-v", action="store_true", help="also authors, keywords, classifications")
     s.set_defaults(func=cmd_invitations)
+    s = sub.add_parser("submissions", parents=[common], help="your manuscripts as author, with their status")
+    s.add_argument("--folder", help='only this Author Main Menu folder, e.g. "Submissions Being Processed"')
+    s.add_argument("--verbose", "-v", action="store_true", help="also the folder of each manuscript")
+    s.set_defaults(func=cmd_submissions)
     s = sub.add_parser("decline", parents=[common], help="decline a review invitation (outward-facing)")
     s.add_argument("ms_number", help="manuscript number, e.g. COSE-D-26-07407")
     s.add_argument("--reason", default="", help="message to the editor (optional)")

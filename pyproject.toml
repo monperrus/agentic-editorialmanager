@@ -4,19 +4,19 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agentic-editorialmanager"
-version = "0.1.0"
+version = "0.2.0"
 description = "Drive Editorial Manager (editorialmanager.com) without a browser: a Python library and CLI for agents"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [{ name = "Martin Monperrus" }]
-keywords = ["editorial manager", "peer review", "reviewer", "agent"]
+keywords = ["editorial manager", "peer review", "reviewer", "author", "orcid", "agent"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
     "Intended Audience :: Science/Research",
 ]
-dependencies = ["curl_cffi>=0.7", "beautifulsoup4>=4.12", "keyring>=24"]
+dependencies = ["curl_cffi>=0.7", "beautifulsoup4>=4.12", "keyring>=24", "agentic-orcid>=0.1.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.10"]
